@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     linux-headers-generic \
     make \
     ca-certificates \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN ln -s /usr/bin/clang-15 /usr/bin/clang && \
@@ -17,22 +18,27 @@ WORKDIR /build
 COPY src/ebpf/ src/ebpf/
 COPY src/agent/gen.go src/agent/gen.go
 
+# vmlinux.h (CO-RE kernel types) for the build architecture, from a pinned
+# libbpf/vmlinux.h commit, plus the __TARGET_ARCH_* name that bpf_tracing.h
+# needs for BPF_KPROBE / PT_REGS_PARM*.
+ARG VMLINUX_H_REF=c32912840154a82205530cd6d498b346ac73a6d1
+RUN case "$(uname -m)" in \
+        x86_64)  echo x86_64  > /tmp/vmlinux_dir; echo x86   > /tmp/bpf_arch ;; \
+        aarch64) echo aarch64 > /tmp/vmlinux_dir; echo arm64 > /tmp/bpf_arch ;; \
+        *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL -o src/ebpf/headers/vmlinux.h \
+    "https://raw.githubusercontent.com/libbpf/vmlinux.h/${VMLINUX_H_REF}/include/$(cat /tmp/vmlinux_dir)/vmlinux_6.19.h"
+
 # Compile BPF programs to .o files
-RUN clang -O2 -g -target bpf \
-    -I src/ebpf/headers \
-    -c src/ebpf/syscall_tracer.c -o src/ebpf/syscall_tracer.o && \
-    clang -O2 -g -target bpf \
-    -I src/ebpf/headers \
-    -c src/ebpf/process_monitor.c -o src/ebpf/process_monitor.o && \
-    clang -O2 -g -target bpf \
-    -I src/ebpf/headers \
-    -c src/ebpf/network_probe.c -o src/ebpf/network_probe.o && \
-    clang -O2 -g -target bpf \
-    -I src/ebpf/headers \
-    -c src/ebpf/heartbeat.c -o src/ebpf/heartbeat.o
+RUN for prog in syscall_tracer process_monitor network_probe heartbeat; do \
+        clang -O2 -g -target bpf -D__TARGET_ARCH_$(cat /tmp/bpf_arch) \
+        -I src/ebpf/headers \
+        -c src/ebpf/$prog.c -o src/ebpf/$prog.o || exit 1; \
+    done
 
 # Stage 2: Build Go agent binary
-FROM golang:1.21-bookworm AS go-builder
+FROM golang:1.24-bookworm AS go-builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     clang-15 \

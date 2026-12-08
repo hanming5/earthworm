@@ -126,7 +126,7 @@ int tracepoint__sys_enter_sendto(struct trace_event_raw_sys_enter *ctx)
 SEC("tracepoint/syscalls/sys_exit_write")
 int tracepoint__sys_exit_write(struct trace_event_raw_sys_exit *ctx)
 {
-    return trace_syscall_exit(__NR_write, ctx->ret);
+    return trace_syscall_exit(ctx->id, ctx->ret);
 }
 
 /*
@@ -135,7 +135,7 @@ int tracepoint__sys_exit_write(struct trace_event_raw_sys_exit *ctx)
 SEC("tracepoint/syscalls/sys_exit_sendto")
 int tracepoint__sys_exit_sendto(struct trace_event_raw_sys_exit *ctx)
 {
-    return trace_syscall_exit(__NR_sendto, ctx->ret);
+    return trace_syscall_exit(ctx->id, ctx->ret);
 }
 
 char _license[] SEC("license") = "GPL";
